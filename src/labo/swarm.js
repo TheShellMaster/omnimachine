@@ -1,8 +1,8 @@
 // Moteur de l'essaim : modules, sous-machines, chorégraphies, physique et contrôle distribué.
 
 import * as THREE from 'three';
-import { rng, clamp, lerp, easeInOut, easeOut, greedyMatch } from './util.js';
-import { podTemplate } from './shapes.js';
+import { rng, clamp, lerp, easeInOut, easeOut, greedyMatch } from '../core/util.js';
+import { podTemplate } from '../core/shapes.js';
 
 const Z = new THREE.Vector3(0, 0, 1);
 const UP = new THREE.Vector3(0, 1, 0);

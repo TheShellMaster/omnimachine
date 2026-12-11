@@ -4,13 +4,14 @@
 Vérifie chaque forme, chaque commande, l'absence d'erreur JavaScript et de position NaN.
 Usage : python3.12 tests/run.py [--shots]
 """
+import os
 import sys
 import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-URL = (ROOT / 'dist' / 'omnimachine.html').as_uri()
+URL = os.environ.get('OMNI_URL', 'http://localhost:3000/labo.html')  # servir dist/ (npx serve dist)
 SHOTS = '--shots' in sys.argv
 (ROOT / 'shots').mkdir(exist_ok=True)
 

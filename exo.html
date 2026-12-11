@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OMNIMACHINE — Exosquelette et nanomachines</title>
+<link rel="preload" href="models/Soldier.glb" as="fetch" crossorigin>
+<style>
+:root {
+  --panel: rgba(8, 12, 22, 0.82);
+  --line: rgba(120, 180, 255, 0.16);
+  --line-strong: rgba(120, 200, 255, 0.4);
+  --text: #dfe8f5; --muted: #8193ad; --dim: #56657c;
+  --cyan: #3ee7ff; --amber: #ffb238; --violet: #b072ff; --green: #5cffb0;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; background: #03050a; color: var(--text); font: 13px var(--sans); }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.panel { position: fixed; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(12px); }
+h1 { font-size: 14px; letter-spacing: .32em; font-weight: 800; }
+h2 { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin: 12px 0 7px; }
+#hud { top: 14px; left: 14px; width: 290px; padding: 14px 16px; }
+.sub { color: var(--muted); font-size: 11px; margin: 2px 0 10px; }
+dl { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; font-size: 12px; }
+dt { color: var(--muted); } dd { font-family: var(--mono); text-align: right; }
+.hands { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.hand { border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+.hand b { font-size: 10px; letter-spacing: .14em; color: var(--muted); text-transform: uppercase; display: block; }
+.hand .g { font-family: var(--mono); font-size: 13px; margin-top: 2px; }
+.hand.on { border-color: var(--cyan); box-shadow: 0 0 14px rgba(62,231,255,.15); }
+.hand .o { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ctrl { top: 14px; right: 14px; width: 280px; padding: 4px 14px 14px; max-height: calc(100vh - 28px); overflow-y: auto; }
+button, select { font: inherit; font-size: 12px; color: var(--text); background: rgba(28,38,58,.7); border: 1px solid rgba(140,170,210,.18); border-radius: 7px; padding: 7px 9px; cursor: pointer; }
+button:hover { border-color: var(--line-strong); }
+button.on { border-color: var(--cyan); background: rgba(62,231,255,.14); }
+button.wide { width: 100%; margin-top: 6px; }
+select { width: 100%; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.row { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 8px; margin-top: 6px; }
+.row label { color: var(--muted); font-size: 12px; }
+#cam { position: fixed; z-index: 6; bottom: 14px; left: 14px; width: 224px; height: 168px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-strong); display: none; background: #000; }
+#cam video, #cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); object-fit: cover; }
+#cam video { opacity: .55; }
+#help { bottom: 14px; right: 14px; width: 280px; padding: 10px 14px; font-size: 11.5px; color: var(--muted); line-height: 1.6; }
+#help b { color: var(--text); font-weight: 600; }
+#help .k { font-family: var(--mono); color: var(--cyan); }
+#status { top: 14px; left: 50%; transform: translateX(-50%); padding: 8px 14px; font-size: 12px; display: none; }
+#loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #03050a; font-family: var(--mono); color: var(--cyan); }
+a { color: var(--cyan); }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="loading">Chargement du corps et de l’exosquelette…</div>
+
+<section id="hud" class="panel">
+  <h1>OMNIMACHINE</h1>
+  <div class="sub">Exosquelette d’assistance · nanomachines en orbite</div>
+  <div class="hands">
+    <div class="hand" id="hL"><b>Main gauche</b><div class="g" id="gL">—</div><div class="o" id="oL"></div></div>
+    <div class="hand" id="hR"><b>Main droite</b><div class="g" id="gR">—</div><div class="o" id="oR"></div></div>
+  </div>
+  <h2>Télémétrie</h2>
+  <dl>
+    <dt>Commande</dt><dd id="tInput">souris</dd>
+    <dt>Assistance musculaire</dt><dd id="tAssist">×1,0</dd>
+    <dt>Charge des vérins</dt><dd id="tPistons">0 %</dd>
+    <dt>Nanos en orbite</dt><dd id="tOrbit">0</dd>
+    <dt>Nanos en sillage</dt><dd id="tTrail">0</dd>
+    <dt>Nanos en formation</dt><dd id="tForm">0</dd>
+    <dt>Calcul des formes</dt><dd id="tServer">—</dd>
+    <dt>Images / s</dt><dd id="tFps">0</dd>
+  </dl>
+</section>
+
+<aside id="ctrl" class="panel">
+  <h2>Commande</h2>
+  <button id="bCam" class="wide">◉ Activer la caméra (suivi des mains)</button>
+  <button id="bMirror" class="wide">⇋ Souris : piloter les deux mains</button>
+  <h2>Objets à former</h2>
+  <div class="row"><label>Main gauche</label><select id="fL"></select></div>
+  <div class="row"><label>Main droite</label><select id="fR"></select></div>
+  <div class="row"><label>Deux mains</label><select id="fD"></select></div>
+  <h2>Assistance au mouvement</h2>
+  <div class="seg" id="loco">
+    <button data-a="Idle" data-s="1" data-f="1" class="on">Repos</button>
+    <button data-a="Walk" data-s="1" data-f="1.6">Marche</button>
+    <button data-a="Run" data-s="1.35" data-f="3.2">Course ×3</button>
+  </div>
+  <h2>Affichage</h2>
+  <div class="seg" style="grid-template-columns: 1fr 1fr">
+    <button id="bBloom" class="on">Halo</button>
+    <button id="bRot">Rotation caméra</button>
+  </div>
+  <a class="wide" href="labo.html" style="display:block;margin-top:12px;font-size:12px">Labo des formes (objets physiques et théoriques) →</a>
+</aside>
+
+<div id="cam"><video id="video" playsinline muted></video><canvas id="camCanvas" width="320" height="240"></canvas></div>
+
+<div id="help" class="panel">
+  <b>Gestes</b><br>
+  <span class="k">bouger la main</span> les nanos suivent son sillage<br>
+  <span class="k">paume ouverte</span> elles se rassemblent dans la main<br>
+  <span class="k">poing fermé</span> l’objet se forme depuis la main<br>
+  <span class="k">pincer</span> objet suivant<br>
+  <span class="k">deux paumes ouvertes</span> objet théorique entre les mains<br>
+  <b>Souris</b> : déplacer = main · clic gauche = poing · clic droit = paume · bouton « deux mains » + clic droit = objet entre les mains · <span class="k">Maj+molette</span> objet suivant · clic molette = tourner la caméra
+</div>
+<div id="status" class="panel"></div>
+
+<!--APP-->
+</body>
+</html>

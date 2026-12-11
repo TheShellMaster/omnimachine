@@ -7,7 +7,7 @@
 // Réponse : tableaux binaires encodés en base64 (Float32 / Uint32 / Int16).
 
 import { createServer } from 'node:http';
-import { CATALOG, buildShape, customParametric, customImplicit, customMesh } from '../src/shapes.js';
+import { CATALOG, buildShape, customParametric, customImplicit, customMesh } from '../src/core/shapes.js';
 
 const PORT = process.env.PORT || 8787;
 const MAX_BODY = 8 * 1024 * 1024;

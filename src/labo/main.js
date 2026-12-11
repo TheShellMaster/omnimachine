@@ -9,17 +9,20 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CATALOG, buildShape, shapeFromData, customParametric, customImplicit, customText, customMesh, parseMesh } from './shapes.js';
+import { CATALOG, customParametric, customImplicit, customText, customMesh, parseMesh } from '../core/shapes.js';
 import { Swarm, ST } from './swarm.js';
 import { Workshop } from './workshop.js';
+import { createShapeService } from '../core/remote.js';
 
 const MAXN = 3840;
 const $ = (id) => document.getElementById(id);
 
 // ------------------------------------------------------------------ rendu
 const canvas = $('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(1.75, window.devicePixelRatio));
+// Pas d'antialiasing matériel : le rendu passe par le post-traitement, qui l'ignorerait.
+const MAX_DPR = Math.min(1.25, window.devicePixelRatio);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(MAX_DPR);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -81,7 +84,7 @@ for (const [a, b, o] of [[9.4, 9.55, 0.5], [12.5, 12.56, 0.25], [17, 17.04, 0.15
 
 // Géométrie d'un module : coque arrondie + 6 plaques de liaison (bicolore)
 function moduleGeometry() {
-  const body = new RoundedBoxGeometry(0.86, 0.86, 0.86, 2, 0.13);
+  const body = new RoundedBoxGeometry(0.86, 0.86, 0.86, 1, 0.13);
   const parts = [body];
   const colorize = (g, c) => {
     const n = g.attributes.position.count;
@@ -150,6 +153,8 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
+  // le halo n'a pas besoin de la pleine résolution : moitié moins de pixels à traiter
+  bloom.setSize(Math.ceil((w * pixelRatio) / 2), Math.ceil((h * pixelRatio) / 2));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   workshop.resize();
@@ -158,79 +163,19 @@ function resize() {
 // ------------------------------------------------------------------ état
 const swarm = new Swarm(MAXN);
 swarm.floorY = FLOOR;
-const settings = { N: 1920, K: 16, timeScale: 1, tint: true, bonds: true, gradient: false };
-const shapeCache = new Map();
+const settings = { N: 1536, K: 16, timeScale: 1, tint: true, bonds: true, gradient: false };
 let currentDef = null;
 let customCount = 0;
 
 const busy = $('busy');
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
-// ------------------------------------------------------------------ serveur de calcul (Render)
-// Adresse : ?server=… dans l'URL, sinon celle fixée au build (OMNI_SERVER), sinon calcul local.
-const SERVER = (new URLSearchParams(location.search).get('server') ?? (typeof __OMNI_SERVER__ !== 'undefined' ? __OMNI_SERVER__ : '')).replace(/\/$/, '');
-const remote = { up: false, checked: false, dynamic: new Set() };
-async function fetchJSON(url, opts = {}, ms = 20000) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), ms);
-  try {
-    const r = await fetch(url, { ...opts, signal: ctl.signal });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-    return j;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-async function wakeServer() {
-  if (!SERVER) { remote.checked = true; return; }
-  // Le palier gratuit de Render s'endort : le premier appel peut prendre ~1 min.
-  log('Connexion au serveur de calcul…');
-  for (let attempt = 0; attempt < 4 && !remote.up; attempt++) {
-    try {
-      await fetchJSON(`${SERVER}/health`, {}, 25000);
-      remote.up = true;
-      log('Serveur de calcul en ligne : les formes lourdes sont calculées à distance', 'ok');
-    } catch {
-      /* nouvel essai */
-    }
-  }
-  if (!remote.up) log('Serveur de calcul injoignable : calcul local', 'warn');
-  remote.checked = true;
-}
-
-async function computeRemote(def, N) {
-  if (!remote.up || remote.dynamic.has(def.id)) return null;
-  let d;
-  if (def.remote) d = await fetchJSON(`${SERVER}/api/custom`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...def.remote, N, K: settings.K }) }, 45000);
-  else if (!def.id.startsWith('custom-')) d = await fetchJSON(`${SERVER}/api/shape?id=${encodeURIComponent(def.id)}&N=${N}&K=${settings.K}`, {}, 45000);
-  else return null;
-  if (d.dynamic) { remote.dynamic.add(def.id); return null; }
-  const s = shapeFromData(def, d);
-  log(`Forme « ${def.name} » calculée par le serveur : ${N} cases, ${s.bonds.length / 2} liaisons (${d.ms} ms)`);
-  return s;
-}
-
+// Formes : cache → serveur de calcul (Render) → calcul local
+const shapes = createShapeService((msg, kind) => log(msg, kind === 'warn' ? 'warn' : kind === 'ok' ? 'ok' : ''));
 async function getShape(def, N) {
-  const key = `${def.id}|${N}`;
-  if (shapeCache.has(key)) return shapeCache.get(key);
   busy.classList.add('show');
   await nextFrame();
-  await nextFrame();
   try {
-    let s = null;
-    try {
-      s = await computeRemote(def, N);
-    } catch (e) {
-      log(`Serveur : ${e.message}, calcul local`, 'warn');
-    }
-    if (!s) {
-      const t0 = performance.now();
-      s = buildShape(def, N);
-      log(`Forme « ${def.name} » modélisée localement : ${N} cases, ${s.bonds.length / 2} liaisons (${Math.round(performance.now() - t0)} ms)`);
-    }
-    s.clusters(settings.K);
-    shapeCache.set(key, s);
-    return s;
+    return await shapes.get(def, N, settings.K);
   } finally {
     busy.classList.remove('show');
   }
@@ -802,7 +747,8 @@ function updateHud(dt) {
   $('sF').textContent = s.free.toLocaleString('fr-FR');
   $('sG').textContent = settings.gradient && swarm.gradient.seed >= 0 ? `${swarm.gradient.max} sauts` : 'inactif';
   $('sFPS').textContent = Math.round(fps);
-  $('sSrv').textContent = !SERVER ? 'local' : remote.up ? 'serveur distant' : remote.checked ? 'local (serveur absent)' : 'connexion…';
+  const srv = shapes.state;
+  $('sSrv').textContent = !srv.server ? 'local' : srv.up ? 'serveur distant' : srv.checked ? 'local (serveur absent)' : 'connexion…';
   const pods = $('pods').children;
   for (let i = 0; i < pods.length; i++) pods[i].className = swarm.clusters[i]?.phase || '';
   $('podsCount').textContent = `${docked}/${s.K} arrimées`;
@@ -811,15 +757,15 @@ function updateHud(dt) {
 }
 
 // Qualité adaptative : baisse la résolution interne si la machine peine
-let pixelRatio = Math.min(1.75, window.devicePixelRatio), slowT = 0, fastT = 0;
+let pixelRatio = MAX_DPR, slowT = 0, fastT = 0;
 function adaptQuality(rdt) {
   if (rdt > 1 / 32) { slowT += rdt; fastT = 0; } else if (rdt < 1 / 55) { fastT += rdt; slowT = 0; }
   if (slowT > 2 && pixelRatio > 0.6) {
     pixelRatio = Math.max(0.6, pixelRatio - 0.25);
     renderer.setPixelRatio(pixelRatio); composer.setPixelRatio(pixelRatio); resize();
     slowT = 0;
-  } else if (fastT > 6 && pixelRatio < Math.min(1.75, window.devicePixelRatio)) {
-    pixelRatio = Math.min(Math.min(1.75, window.devicePixelRatio), pixelRatio + 0.25);
+  } else if (fastT > 6 && pixelRatio < MAX_DPR) {
+    pixelRatio = Math.min(MAX_DPR, pixelRatio + 0.25);
     renderer.setPixelRatio(pixelRatio); composer.setPixelRatio(pixelRatio); resize();
     fastT = 0;
   }
@@ -858,14 +804,14 @@ resize();
 buildPods();
 (async () => {
   const bloc = CATALOG.find((d) => d.id === 'bloc');
-  const waking = wakeServer();
+  const waking = shapes.wake();
   const s = await getShape(bloc, settings.N);
   swarm.init(s, settings.K);
   currentDef = bloc;
   updateCaption(bloc);
   markActive();
   refreshTints();
-  log('Système initialisé : 1 920 modules Nœud-Ω, 16 sous-machines', 'ok');
+  log(`Système initialisé : ${settings.N} modules Nœud-Ω, ${settings.K} sous-machines`, 'ok');
   frame();
   // l'armure attend au plus 4 s le serveur, puis se calcule localement si besoin
   setTimeout(async () => {
