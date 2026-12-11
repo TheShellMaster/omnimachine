@@ -20,6 +20,9 @@ npm test           # tests de bout en bout (Playwright + Chrome système)
 
 ## Déploiement
 
+[![Déployer le simulateur sur Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FTheShellMaster%2Fomnimachine&project-name=omnimachine)
+[![Déployer le serveur de calcul sur Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/TheShellMaster/omnimachine)
+
 | Service | Rôle | Configuration |
 |---|---|---|
 | **Vercel** | héberge le simulateur (site statique, `dist/`) | `vercel.json` |
