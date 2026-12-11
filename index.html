@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OMNIMACHINE — Simulateur de matière programmable</title>
+<style>
+:root {
+  --bg: #04060c;
+  --panel: rgba(9, 13, 24, 0.84);
+  --panel-solid: #0a0f1c;
+  --line: rgba(120, 180, 255, 0.16);
+  --line-strong: rgba(120, 200, 255, 0.38);
+  --text: #dfe8f5;
+  --muted: #8193ad;
+  --dim: #56657c;
+  --cyan: #3ee7ff;
+  --amber: #ffb238;
+  --violet: #b072ff;
+  --green: #5cffb0;
+  --red: #ff4d6a;
+  --mono: "JetBrains Mono", "Fira Code", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; }
+#view { position: fixed; inset: 0; display: block; width: 100%; height: 100%; outline: none; }
+.ui { position: fixed; z-index: 5; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 10px 40px rgba(0,0,0,.45); }
+body.hide-ui .ui { display: none !important; }
+
+/* ---------- marque + télémétrie */
+#hud { top: 14px; left: 14px; width: 300px; padding: 14px 16px 12px; }
+.brand { display: flex; align-items: baseline; gap: 10px; margin-bottom: 2px; }
+.brand h1 { font-size: 15px; letter-spacing: .32em; font-weight: 800; color: #fff; }
+.brand .ver { font-family: var(--mono); font-size: 10px; color: var(--dim); }
+.tagline { color: var(--muted); font-size: 11px; margin-bottom: 10px; }
+.mode-line { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 7px; background: rgba(62,231,255,.07); border: 1px solid rgba(62,231,255,.22); margin-bottom: 10px; }
+.mode-line .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); flex: none; }
+.mode-line.transit { background: rgba(255,178,56,.08); border-color: rgba(255,178,56,.3); }
+.mode-line.transit .dot { background: var(--amber); box-shadow: 0 0 10px var(--amber); animation: blink 0.8s infinite; }
+.mode-line.swarm { background: rgba(176,114,255,.09); border-color: rgba(176,114,255,.32); }
+.mode-line.swarm .dot { background: var(--violet); box-shadow: 0 0 10px var(--violet); animation: blink 1.4s infinite; }
+.mode-line.alert { background: rgba(255,77,106,.09); border-color: rgba(255,77,106,.35); }
+.mode-line.alert .dot { background: var(--red); box-shadow: 0 0 10px var(--red); animation: blink .5s infinite; }
+.mode-line.rewind { background: rgba(92,255,176,.08); border-color: rgba(92,255,176,.32); }
+.mode-line.rewind .dot { background: var(--green); box-shadow: 0 0 10px var(--green); animation: blink .3s infinite; }
+@keyframes blink { 50% { opacity: .3; } }
+.mode-line b { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+.mode-line span { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.stats { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; column-gap: 10px; font-size: 12px; }
+.stats dt { color: var(--muted); }
+.stats dd { font-family: var(--mono); text-align: right; color: var(--text); }
+.bar { height: 3px; border-radius: 2px; background: rgba(255,255,255,.07); margin: 6px 0 2px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--cyan), var(--green)); transition: width .25s; }
+.pods-label { margin-top: 12px; display: flex; justify-content: space-between; color: var(--muted); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; }
+#pods { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; margin-top: 6px; }
+#pods i { height: 9px; border-radius: 2px; background: var(--cyan); opacity: .85; transition: background .2s; }
+#pods i.wait, #pods i.detach, #pods i.compact, #pods i.deploy, #pods i.dock { background: var(--amber); }
+#pods i.fly, #pods i.swarm { background: var(--violet); }
+#pods i.flow { background: var(--green); }
+#pods i.debris { background: #4a1520; }
+
+#log { top: auto; bottom: 52px; left: 14px; width: 300px; padding: 10px 12px; max-height: 170px; overflow: hidden; font-family: var(--mono); font-size: 10.5px; line-height: 1.55; }
+#log div { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#log div .tm { color: var(--dim); margin-right: 6px; }
+#log div.warn { color: #ffb4bf; }
+#log div.ok { color: #9ff7d6; }
+#log div:first-child { color: var(--text); }
+
+/* ---------- panneau de contrôle */
+#ctrl { top: 14px; right: 14px; width: 316px; max-height: calc(100vh - 28px); overflow-y: auto; padding: 6px 14px 14px; scrollbar-width: thin; scrollbar-color: #24324a transparent; }
+.sec { border-bottom: 1px solid var(--line); padding: 10px 0 12px; }
+.sec:last-child { border-bottom: 0; }
+.sec h2 { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+.sec h2 small { font-family: var(--mono); letter-spacing: 0; text-transform: none; color: var(--dim); font-weight: 400; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+button { font: inherit; color: var(--text); background: rgba(28, 38, 58, .7); border: 1px solid rgba(140,170,210,.16); border-radius: 7px; padding: 7px 9px; cursor: pointer; text-align: left; transition: background .15s, border-color .15s, box-shadow .15s, color .15s; font-size: 12px; }
+button:hover { border-color: var(--line-strong); background: rgba(62,231,255,.08); }
+button.on { border-color: var(--cyan); background: rgba(62,231,255,.15); color: #fff; box-shadow: 0 0 0 1px rgba(62,231,255,.25), 0 0 16px rgba(62,231,255,.15); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+button.wide { grid-column: 1 / -1; text-align: center; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.seg button { text-align: center; padding: 6px 4px; font-size: 11.5px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 12px; }
+.row label { color: var(--text); }
+.row .hint { color: var(--dim); font-size: 10.5px; display: block; }
+.row output { font-family: var(--mono); color: var(--cyan); font-size: 11.5px; }
+input[type=range] { width: 100%; accent-color: var(--cyan); margin-top: 4px; }
+.switch { position: relative; width: 34px; height: 19px; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch i { position: absolute; inset: 0; border-radius: 19px; background: #1b2638; border: 1px solid rgba(140,170,210,.2); cursor: pointer; transition: .2s; }
+.switch i::after { content: ""; position: absolute; width: 13px; height: 13px; left: 2px; top: 2px; border-radius: 50%; background: #7d8ca5; transition: .2s; }
+.switch input:checked + i { background: rgba(62,231,255,.25); border-color: var(--cyan); }
+.switch input:checked + i::after { transform: translateX(15px); background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+.law-off label { color: var(--amber); }
+
+/* ---------- barre d'action + légende */
+#caption { bottom: 64px; left: 50%; transform: translateX(-50%); width: min(620px, calc(100vw - 700px)); min-width: 340px; text-align: center; pointer-events: none; }
+#caption .cat { font-size: 10px; letter-spacing: .3em; text-transform: uppercase; color: var(--cyan); }
+#caption .cat.theorique { color: var(--violet); }
+#caption .cat.custom { color: var(--amber); }
+#caption h3 { font-size: 22px; font-weight: 700; letter-spacing: .02em; margin: 2px 0 4px; text-shadow: 0 2px 18px rgba(0,0,0,.8); }
+#caption p { color: #b9c6d9; font-size: 12.5px; line-height: 1.45; text-shadow: 0 1px 10px rgba(0,0,0,.9); }
+#actions { bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; }
+#actions button { padding: 8px 12px; text-align: center; white-space: nowrap; }
+#actions button kbd { font-family: var(--mono); font-size: 10px; color: var(--dim); margin-left: 6px; border: 1px solid #2a3850; border-radius: 3px; padding: 0 4px; }
+#actions .primary { border-color: rgba(176,114,255,.5); background: rgba(176,114,255,.14); }
+#actions .danger { border-color: rgba(255,77,106,.45); background: rgba(255,77,106,.1); }
+#actions .time { border-color: rgba(92,255,176,.45); background: rgba(92,255,176,.1); }
+#help { bottom: 14px; left: 14px; padding: 7px 11px; font-size: 10.5px; color: var(--dim); width: 300px; }
+#help b { color: var(--muted); font-weight: 600; }
+
+/* ---------- infobulle, chargement, fenêtres */
+#tip { position: fixed; z-index: 20; pointer-events: none; padding: 7px 10px; font-family: var(--mono); font-size: 10.5px; line-height: 1.5; display: none; background: rgba(6,10,18,.92); border: 1px solid var(--line-strong); border-radius: 6px; }
+#tip b { color: var(--cyan); }
+#busy { position: fixed; inset: 0; z-index: 40; display: none; place-items: center; background: rgba(2,4,8,.35); }
+#busy.show { display: grid; }
+#busy div { padding: 14px 20px; font-family: var(--mono); font-size: 12px; color: var(--cyan); }
+#busy div::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; border: 2px solid var(--cyan); border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -1px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 30; padding: 8px 14px; font-size: 12px; display: none; color: #ffd9a0; border-color: rgba(255,178,56,.4); }
+
+.modal { position: fixed; inset: 0; z-index: 50; display: none; place-items: center; background: rgba(2,4,8,.6); }
+.modal.show { display: grid; }
+.modal .box { width: min(620px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow: auto; padding: 18px 20px; background: var(--panel-solid); }
+.modal h2 { font-size: 15px; margin-bottom: 4px; }
+.modal .sub { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+.tabs button { flex: 1; text-align: center; }
+.tabpane { display: none; }
+.tabpane.show { display: block; }
+.field { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; margin-bottom: 7px; }
+.field label { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.field input, .field select, textarea { width: 100%; font-family: var(--mono); font-size: 12px; color: var(--text); background: #060a13; border: 1px solid rgba(140,170,210,.2); border-radius: 6px; padding: 7px 9px; outline: none; }
+.field input:focus, textarea:focus { border-color: var(--cyan); }
+.presets { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 12px; }
+.presets button { font-size: 11px; padding: 4px 8px; }
+.err { color: var(--red); font-family: var(--mono); font-size: 11.5px; min-height: 16px; margin: 6px 0; }
+.modal .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.modal .foot .go { border-color: var(--cyan); background: rgba(62,231,255,.15); }
+.drop { border: 1px dashed var(--line-strong); border-radius: 8px; padding: 26px; text-align: center; color: var(--muted); cursor: pointer; }
+.drop:hover { background: rgba(62,231,255,.05); }
+
+/* ---------- atelier du module */
+#shop { position: fixed; inset: 0; z-index: 60; display: none; background: radial-gradient(ellipse at 40% 45%, #0d1626 0%, #03050a 75%); }
+#shop.show { display: block; }
+#shopView { position: absolute; inset: 0; width: 100%; height: 100%; }
+#shopLabels { position: absolute; inset: 0; pointer-events: none; }
+.lbl { position: absolute; transform: translate(14px, -50%); font-size: 11px; white-space: nowrap; color: #cfe3ff; padding: 2px 7px; border-left: 1px solid var(--cyan); background: rgba(4,8,16,.7); }
+.lbl::before { content: ""; position: absolute; left: -15px; top: 50%; width: 14px; border-top: 1px solid rgba(62,231,255,.6); }
+.lbl small { color: var(--muted); margin-left: 6px; font-family: var(--mono); font-size: 10px; }
+#shopPanel { position: absolute; top: 16px; right: 16px; width: 380px; max-height: calc(100vh - 32px); overflow: auto; padding: 16px 18px; }
+#shopPanel h2 { font-size: 16px; letter-spacing: .08em; }
+#shopPanel h4 { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
+#shopPanel p, #shopPanel li { color: #b9c6d9; font-size: 12px; line-height: 1.5; }
+#shopPanel ul { padding-left: 16px; }
+#shopPanel table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+#shopPanel td { padding: 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+#shopPanel td:first-child { color: var(--muted); width: 46%; }
+#shopPanel td:last-child { font-family: var(--mono); color: var(--text); }
+#shopPanel .src { font-size: 10.5px; color: var(--dim); }
+#shopPanel .src a { color: var(--muted); }
+#shopBar { position: absolute; left: 16px; bottom: 16px; padding: 10px 14px; width: 340px; }
+#shopClose { position: absolute; top: 16px; left: 16px; }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0"></canvas>
+
+<!-- télémétrie -->
+<section id="hud" class="ui panel">
+  <div class="brand"><h1>OMNIMACHINE</h1><span class="ver">v1.0 · Nœud-Ω</span></div>
+  <div class="tagline">Matière programmable : sous-machines détachables et reconfigurables</div>
+  <div id="modeLine" class="mode-line"><i class="dot"></i><b id="modeText">Arrimé</b><span id="modeSub">—</span></div>
+  <dl class="stats">
+    <dt>Modules actifs</dt><dd id="sN">0</dd>
+    <dt>Sous-machines</dt><dd id="sK">0</dd>
+    <dt>Liaisons magnétiques</dt><dd id="sB">0</dd>
+    <dt>Convergence de forme</dt><dd id="sC">0 %</dd>
+    <dt>Énergie cinétique</dt><dd id="sE">0</dd>
+    <dt>Modules libres</dt><dd id="sF">0</dd>
+    <dt>Gradient distribué</dt><dd id="sG">—</dd>
+    <dt>Calcul des formes</dt><dd id="sSrv">local</dd>
+    <dt>Images / s</dt><dd id="sFPS">0</dd>
+  </dl>
+  <div class="bar"><i id="convBar"></i></div>
+  <div class="pods-label"><span>État des sous-machines</span><span id="podsCount"></span></div>
+  <div id="pods"></div>
+</section>
+
+<section id="log" class="ui panel"></section>
+<div id="help" class="ui panel"><b>Glisser</b> orbite · <b>Molette</b> zoom · <b>Clic</b> impact · <b>Maj+clic</b> gradient · <b>H</b> masquer l’interface</div>
+
+<!-- commandes -->
+<aside id="ctrl" class="ui panel">
+  <div class="sec">
+    <h2>Objets physiques <small>outils et machines</small></h2>
+    <div class="grid" id="gPhys"></div>
+  </div>
+  <div class="sec">
+    <h2>Objets théoriques <small>au-delà du réel</small></h2>
+    <div class="grid" id="gTheo"></div>
+  </div>
+  <div class="sec">
+    <h2>Création</h2>
+    <div class="grid">
+      <button id="bCustom" class="wide">✦ Forme personnalisée (équation, texte, fichier 3D)</button>
+      <button id="bShop" class="wide">⚙ Atelier du module Nœud-Ω (vue éclatée)</button>
+    </div>
+  </div>
+  <div class="sec">
+    <h2>Mode de reconfiguration</h2>
+    <div class="seg" id="segStyle">
+      <button data-v="armure" class="on" title="Les plaques se détachent, se replient en mini-drones, volent et s'arriment">Armure</button>
+      <button data-v="fluide" title="Chaque module suit sa propre trajectoire, construction de bas en haut">Nano-flux</button>
+      <button data-v="teleportation" title="Transfert non local : disparition et réapparition">Téléport.</button>
+    </div>
+  </div>
+  <div class="sec">
+    <h2>Lois physiques <small>désactivables</small></h2>
+    <div class="row" id="rGrav"><label>Gravité<span class="hint">chute et rebond des modules libres</span></label><span class="switch"><input type="checkbox" id="lGrav" checked><i></i></span></div>
+    <div class="row" id="rInert"><label>Inertie bornée<span class="hint">accélération maximale de 90 u/s²</span></label><span class="switch"><input type="checkbox" id="lInert" checked><i></i></span></div>
+    <div class="row" id="rMass"><label>Conservation de la masse<span class="hint">désactivée : mitose et résorption</span></label><span class="switch"><input type="checkbox" id="lMass" checked><i></i></span></div>
+    <div class="row" id="rTime"><label>Flèche du temps<span class="hint">désactivée : rétro-reconstruction</span></label><span class="switch"><input type="checkbox" id="lTime" checked><i></i></span></div>
+  </div>
+  <div class="sec">
+    <h2>Paramètres</h2>
+    <div class="row"><label>Modules</label><output id="oN">1920</output></div>
+    <input type="range" id="rN" min="960" max="3840" step="96" value="1920" disabled>
+    <div class="row"><label>Sous-machines</label><output id="oK">16</output></div>
+    <div class="seg" id="segK" style="grid-template-columns: repeat(5,1fr)">
+      <button data-v="8">8</button><button data-v="12">12</button><button data-v="16" class="on">16</button><button data-v="24">24</button><button data-v="32">32</button>
+    </div>
+    <div class="row"><label>Vitesse du temps</label><output id="oT">1,00×</output></div>
+    <input type="range" id="rT" min="0.1" max="2.5" step="0.05" value="1">
+    <div class="row"><label>Teinte par sous-machine</label><span class="switch"><input type="checkbox" id="tTint" checked><i></i></span></div>
+    <div class="row"><label>Liaisons visibles</label><span class="switch"><input type="checkbox" id="tBonds" checked><i></i></span></div>
+    <div class="row"><label>Champ de gradient<span class="hint">contrôle distribué par sauts</span></label><span class="switch"><input type="checkbox" id="tGrad"><i></i></span></div>
+    <div class="row"><label>Rotation automatique</label><span class="switch"><input type="checkbox" id="tRot" checked><i></i></span></div>
+    <div class="row"><label>Halo lumineux</label><span class="switch"><input type="checkbox" id="tBloom" checked><i></i></span></div>
+  </div>
+</aside>
+
+<div id="caption" class="ui"><div class="cat" id="capCat">objet physique</div><h3 id="capName">—</h3><p id="capDesc"></p></div>
+
+<nav id="actions" class="ui panel">
+  <button id="aSplit" class="primary">⇵ Séparer en essaim<kbd>Espace</kbd></button>
+  <button id="aJoin">⊕ Rassembler<kbd>A</kbd></button>
+  <button id="aBoom" class="danger">✸ Désintégrer<kbd>D</kbd></button>
+  <button id="aRewind" class="time" disabled>⟲ Rétro-reconstruction<kbd>R</kbd></button>
+  <button id="aPenrose" style="display:none">◬ Vue impossible<kbd>V</kbd></button>
+</nav>
+
+<div id="tip"></div>
+<div id="toast" class="panel"></div>
+<div id="busy"><div class="panel">Calcul de la forme…</div></div>
+
+<!-- forme personnalisée -->
+<div id="mCustom" class="modal">
+  <div class="box panel">
+    <h2>Forme personnalisée</h2>
+    <div class="sub">Les modules prennent la forme de n’importe quel objet décrit par une équation, un texte ou un fichier 3D.</div>
+    <div class="tabs" id="cTabs">
+      <button data-t="param" class="on">Paramétrique</button>
+      <button data-t="impl">Implicite</button>
+      <button data-t="text">Texte 3D</button>
+      <button data-t="file">Fichier STL / OBJ</button>
+    </div>
+    <div class="tabpane show" data-t="param">
+      <div class="presets" id="preParam"></div>
+      <div class="field"><label>x(u,v)</label><input id="px"></div>
+      <div class="field"><label>y(u,v)</label><input id="py"></div>
+      <div class="field"><label>z(u,v)</label><input id="pz"></div>
+      <div class="field"><label>u ∈</label><div style="display:flex;gap:6px"><input id="pu0"><input id="pu1"></div></div>
+      <div class="field"><label>v ∈</label><div style="display:flex;gap:6px"><input id="pv0"><input id="pv1"></div></div>
+    </div>
+    <div class="tabpane" data-t="impl">
+      <div class="presets" id="preImpl"></div>
+      <div class="field"><label>f(x,y,z)</label><input id="fi"></div>
+      <div class="field"><label>domaine</label><input id="fr" title="demi-largeur du cube de recherche"></div>
+      <div class="sub" style="margin:6px 0 0">Les modules se posent sur la surface f(x,y,z) = 0.</div>
+    </div>
+    <div class="tabpane" data-t="text">
+      <div class="field"><label>texte</label><input id="tx" value="OMEGA" maxlength="24"></div>
+    </div>
+    <div class="tabpane" data-t="file">
+      <label class="drop" id="drop">Déposez un fichier .stl ou .obj ici, ou cliquez pour choisir<input type="file" id="fileIn" accept=".stl,.obj" hidden></label>
+      <div class="sub" id="fileInfo" style="margin-top:8px"></div>
+    </div>
+    <div class="err" id="cErr"></div>
+    <div class="foot"><button id="cCancel">Annuler</button><button id="cGo" class="go">Assembler</button></div>
+  </div>
+</div>
+
+<!-- atelier du module -->
+<div id="shop">
+  <canvas id="shopView"></canvas>
+  <div id="shopLabels"></div>
+  <button id="shopClose">← Retour au simulateur</button>
+  <div id="shopPanel" class="panel"></div>
+  <div id="shopBar" class="panel">
+    <div class="row" style="margin-top:0"><label>Vue éclatée</label><output id="oX">0 %</output></div>
+    <input type="range" id="rX" min="0" max="1" step="0.01" value="0.65">
+    <div class="row"><label>Volant d’inertie en rotation</label><span class="switch"><input type="checkbox" id="tFly" checked><i></i></span></div>
+    <div class="row"><label>Étiquettes</label><span class="switch"><input type="checkbox" id="tLbl" checked><i></i></span></div>
+  </div>
+</div>
+
+<!--APP-->
+</body>
+</html>

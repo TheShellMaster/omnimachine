@@ -1,0 +1,23 @@
+{
+  "name": "omnimachine",
+  "version": "1.0.0",
+  "description": "Simulateur de matière programmable modulaire",
+  "main": "index.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "python3.12 tests/run.py",
+    "start": "node server/index.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
