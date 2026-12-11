@@ -7,7 +7,7 @@ redéploie pour former n'importe quel objet **physique** ou **théorique**.
 
 ## Lancer
 
-Ouvrir `dist/omnimachine.html` dans Chrome, Firefox ou Edge. C'est un fichier unique, qui
+En ligne : https://omnimachine.vercel.app. En local : ouvrir `dist/omnimachine.html` dans Chrome, Firefox ou Edge. C'est un fichier unique, qui
 fonctionne **hors ligne** et sans installation.
 
 Pour reconstruire après une modification du code :
@@ -20,8 +20,11 @@ npm test           # tests de bout en bout (Playwright + Chrome système)
 
 ## Déploiement
 
-[![Déployer le simulateur sur Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FTheShellMaster%2Fomnimachine&project-name=omnimachine)
-[![Déployer le serveur de calcul sur Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/TheShellMaster/omnimachine)
+**En ligne**
+- Simulateur : https://omnimachine.vercel.app
+- Serveur de calcul : https://omnimachine-compute.onrender.com/health
+
+Chaque `git push` sur `main` redéploie automatiquement les deux services.
 
 | Service | Rôle | Configuration |
 |---|---|---|
