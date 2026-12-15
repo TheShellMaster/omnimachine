@@ -878,14 +878,17 @@ export function customImplicit(fs, Rs) {
 
 export function customText(text) {
   return (N, rand) => {
-    const cv = document.createElement('canvas');
-    const ctx = cv.getContext('2d');
-    const font = 'bold 160px "Segoe UI", system-ui, sans-serif';
-    ctx.font = font;
-    const w = Math.ceil(ctx.measureText(text).width) + 40;
     const h = 220;
-    cv.width = Math.min(4096, w);
-    cv.height = h;
+    const font = 'bold 160px "Segoe UI", system-ui, sans-serif';
+    const makeCanvas = (w, hh) => (typeof document !== 'undefined'
+      ? Object.assign(document.createElement('canvas'), { width: w, height: hh })
+      : new OffscreenCanvas(w, hh));
+    const probe = makeCanvas(64, h);
+    const pctx = probe.getContext('2d');
+    pctx.font = font;
+    const w = Math.min(4096, Math.ceil(pctx.measureText(text).width) + 40);
+    const cv = makeCanvas(w, h);
+    const ctx = cv.getContext('2d');
     ctx.font = font;
     ctx.fillStyle = '#fff';
     ctx.textBaseline = 'middle';
@@ -1138,4 +1141,36 @@ export function shapeFromData(def, d) {
     },
   };
   return shape;
+}
+
+/** Construit une Shape directement depuis des buffers typés (ex: sculpture 3D utilisateur ou Worker). */
+export function shapeFromBuffers(def, d) {
+  const p = d.p instanceof Float32Array ? d.p : new Float32Array(d.p);
+  const n = d.n instanceof Float32Array ? d.n : new Float32Array(d.n);
+  const tag = d.tag instanceof Int16Array ? d.tag : new Int16Array(d.tag);
+  const bonds = d.bonds instanceof Uint32Array ? d.bonds : new Uint32Array(d.bonds);
+  const clusterCache = new Map();
+  if (d.K && d.labels && d.centroids) {
+    clusterCache.set(d.K, {
+      labels: d.labels instanceof Int16Array ? d.labels : new Int16Array(d.labels),
+      centroids: d.centroids instanceof Float32Array ? d.centroids : new Float32Array(d.centroids),
+    });
+  }
+  return {
+    def,
+    N: d.N,
+    spacing: d.spacing,
+    bonds,
+    tag,
+    base: p.slice(),
+    p,
+    n,
+    dynamic: false,
+    clusterCache,
+    update() {},
+    clusters(K) {
+      if (!this.clusterCache.has(K)) this.clusterCache.set(K, balancedClusters(this.base, this.N, K, rng(K * 31 + this.N)));
+      return this.clusterCache.get(K);
+    },
+  };
 }

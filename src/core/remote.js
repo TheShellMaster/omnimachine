@@ -1,7 +1,6 @@
-// Client du serveur de calcul (Render), partagé par toutes les pages.
-// Adresse : ?server=… dans l'URL, sinon celle fixée au build (OMNI_SERVER), sinon calcul local.
+// Service de calcul des formes : cache → serveur distant → Web Worker local → fallback direct.
 
-import { buildShape, shapeFromData } from './shapes.js';
+import { buildShape, shapeFromData, shapeFromBuffers } from './shapes.js';
 
 /* global __OMNI_SERVER__ */
 const BUILD_SERVER = typeof __OMNI_SERVER__ !== 'undefined' ? __OMNI_SERVER__ : '';
@@ -19,9 +18,6 @@ async function fetchJSON(url, opts = {}, ms = 20000) {
   }
 }
 
-/**
- * @param {(msg: string, kind?: string) => void} log
- */
 export function createShapeService(log = () => {}) {
   const server = (new URLSearchParams(location.search).get('server') ?? BUILD_SERVER).replace(/\/$/, '');
   const state = { server, up: false, checked: !server };
@@ -29,21 +25,68 @@ export function createShapeService(log = () => {}) {
   const cache = new Map();
   let waking = null;
 
-  /** Réveille le serveur (le palier gratuit de Render s'endort : jusqu'à ~1 min). */
+  // Web Worker dédié (aucun gel de l'interface lors des builds lourds)
+  let worker = null;
+  let nextReq = 1;
+  const inflight = new Map();
+  if (typeof Worker !== 'undefined') {
+    try {
+      worker = new Worker('assets/worker.js', { type: 'module' });
+      worker.onmessage = (e) => {
+        const d = e.data;
+        const job = inflight.get(d.reqId);
+        if (!job) return;
+        inflight.delete(d.reqId);
+        if (d.error) job.reject(new Error(d.error));
+        else job.resolve(d);
+      };
+      worker.onerror = () => {
+        for (const job of inflight.values()) job.reject(new Error('Worker indisponible'));
+        inflight.clear();
+        worker = null;
+      };
+    } catch {
+      worker = null;
+    }
+  }
+
+  function runWorker(def, N, K) {
+    if (!worker || dynamicIds.has(def.id)) return Promise.resolve(null);
+    let msg = null;
+    if (!def.id.startsWith('custom-') && !def.rawVoxels) {
+      msg = { kind: 'catalog', id: def.id, N, K };
+    } else if (def.workerSpec) {
+      msg = { ...def.workerSpec, id: def.id, N, K };
+    } else {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve, reject) => {
+      const reqId = nextReq++;
+      inflight.set(reqId, { resolve, reject });
+      worker.postMessage({ reqId, ...msg });
+    }).then((d) => {
+      if (!d || d.dynamic) {
+        if (d?.dynamic) dynamicIds.add(def.id);
+        return null;
+      }
+      return shapeFromBuffers(def, d);
+    }).catch(() => null);
+  }
+
   function wake() {
     if (!server) return Promise.resolve(false);
     if (waking) return waking;
     waking = (async () => {
-      for (let attempt = 0; attempt < 4 && !state.up; attempt++) {
+      for (let attempt = 0; attempt < 2 && !state.up; attempt++) {
         try {
-          await fetchJSON(`${server}/health`, {}, 25000);
+          await fetchJSON(`${server}/health`, {}, 6000);
           state.up = true;
         } catch {
-          /* nouvel essai */
+          /* repli worker local */
         }
       }
       state.checked = true;
-      log(state.up ? 'Serveur de calcul en ligne' : 'Serveur de calcul injoignable : calcul local', state.up ? 'ok' : 'warn');
+      log(state.up ? 'Serveur de calcul connecté' : 'Calcul local multi-thread (Web Worker)', state.up ? 'ok' : '');
       return state.up;
     })();
     return waking;
@@ -57,32 +100,43 @@ export function createShapeService(log = () => {}) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...def.remote, N, K }),
-      }, 45000);
-    } else if (!def.id.startsWith('custom-')) {
-      d = await fetchJSON(`${server}/api/shape?id=${encodeURIComponent(def.id)}&N=${N}&K=${K}`, {}, 45000);
+      }, 25000);
+    } else if (!def.id.startsWith('custom-') && !def.rawVoxels) {
+      d = await fetchJSON(`${server}/api/shape?id=${encodeURIComponent(def.id)}&N=${N}&K=${K}`, {}, 25000);
     } else return null;
     if (d.dynamic) { dynamicIds.add(def.id); return null; }
     return shapeFromData(def, d);
   }
 
-  /** Forme prête à l'emploi : cache → serveur → calcul local. */
   async function get(def, N, K) {
     const key = `${def.id}|${N}`;
     if (cache.has(key)) return cache.get(key);
     let shape = null;
+    let where = 'local';
     const t0 = performance.now();
     try {
       shape = await computeRemote(def, N, K);
-    } catch (e) {
-      log(`Serveur : ${e.message}, calcul local`, 'warn');
+      if (shape) where = 'serveur';
+    } catch {
+      shape = null;
     }
-    const where = shape ? 'serveur' : 'local';
-    if (!shape) shape = buildShape(def, N);
+    if (!shape) {
+      shape = await runWorker(def, N, K);
+      if (shape) where = 'worker';
+    }
+    if (!shape) {
+      shape = buildShape(def, N);
+      where = 'local';
+    }
     shape.clusters(K);
     cache.set(key, shape);
-    log(`« ${def.name} » : ${N} cases (${where}, ${Math.round(performance.now() - t0)} ms)`);
+    log(`« ${def.name} » : ${N} modules (${where}, ${Math.round(performance.now() - t0)} ms)`);
     return shape;
   }
 
-  return { state, wake, get };
+  function registerCustom(def) {
+    cache.set(`${def.id}|${def.N}`, def);
+  }
+
+  return { state, wake, get, registerCustom };
 }

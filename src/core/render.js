@@ -19,6 +19,7 @@ export function createViewport(canvas, opts = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(dpr);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -32,7 +33,7 @@ export function createViewport(canvas, opts = {}) {
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const b = opts.bloom ?? { strength: 0.55, radius: 0.42, threshold: 0.9 };
+  const b = opts.bloom ?? { strength: 0.34, radius: 0.35, threshold: 1.05 };
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), b.strength, b.radius, b.threshold);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
