@@ -8,8 +8,30 @@
     "test": "python3.12 tests/run.py",
     "start": "node server/index.mjs"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "programmable-matter",
+    "modular-robotics",
+    "threejs",
+    "webgl",
+    "hand-tracking",
+    "mediapipe",
+    "exoskeleton",
+    "inverse-kinematics",
+    "swarm-robotics",
+    "cad-3d",
+    "voxel-builder",
+    "claytronics",
+    "m-blocks",
+    "stl-export",
+    "simulation"
+  ],
+  "author": "TheShellMaster",
+  "license": "MIT",
+  "homepage": "https://omnimachine.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheShellMaster/omnimachine.git"
+  },
   "type": "module",
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.3.0",
